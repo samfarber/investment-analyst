@@ -15,3 +15,6 @@ aws/node_modules/
 aws/cdk.out/
 aws/build/
 __pycache__/
+.vercel
+.env*
+!.env.example
