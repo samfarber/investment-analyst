@@ -67,11 +67,31 @@ export function gatewayOptions(opts: { modelId: string; runId: string; role: str
   };
 }
 
-/** Pull what AI Gateway tells us about a call out of providerMetadata. */
-export function gatewayCallInfo(providerMetadata: unknown): { cost: number; provider?: string; generationId?: string } {
+export type BilledTo = "aws-byok" | "vercel-credits";
+
+/**
+ * Pull what AI Gateway tells us about a call out of providerMetadata.
+ *
+ * With BYOK, AI Gateway bills nothing (`cost` = "0"): the provider bills the
+ * customer directly. But `marketCost` is still populated (list price for the
+ * tokens used), so that's what we report as the call's cost. `billedTo` comes
+ * from the credential type of the attempt that served the call: "byok" = the
+ * customer's AWS account; anything else = Vercel's keys, charged to AI
+ * Gateway credits. That second case is a Bedrock-first failover becoming
+ * visible on the bill.
+ */
+export function gatewayCallInfo(providerMetadata: unknown): {
+  cost: number;
+  billedTo: BilledTo;
+  provider?: string;
+  generationId?: string;
+} {
   const gw = (providerMetadata as { gateway?: Record<string, any> } | undefined)?.gateway;
+  const attempt = gw?.routing?.modelAttempts?.at(-1)?.providerAttempts?.at(-1);
+  const billed = Number(gw?.cost ?? 0);
   return {
-    cost: gw?.cost ? Number(gw.cost) : 0,
+    cost: billed > 0 ? billed : Number(gw?.marketCost ?? 0),
+    billedTo: attempt?.credentialType === "byok" ? "aws-byok" : "vercel-credits",
     provider: gw?.routing?.finalProvider ?? gw?.routing?.resolvedProvider,
     generationId: gw?.generationId,
   };

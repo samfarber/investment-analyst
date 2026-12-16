@@ -37,7 +37,7 @@ export function TracePanel(props: {
             )}
             {state.end ? (
               <>
-                <Row k="Total cost (AI Gateway)" v={<b>{usd(state.end.cost)}</b>} />
+                <Row k="Total cost (list price)" v={<b>{usd(state.end.cost)}</b>} />
                 <Row k="Tokens in / out" v={`${state.end.usage.inputTokens.toLocaleString()} / ${state.end.usage.outputTokens.toLocaleString()}`} />
                 <Row k="Wall clock" v={secs(state.end.durationMs)} />
               </>
@@ -94,6 +94,12 @@ function AgentCard({ name, a }: { name: string; a?: AgentState }) {
         <div className="mt-1.5 text-[11px] text-neutral-500">
           {usd(a.cost)} · {a.inputTokens + a.outputTokens} tok
           {a.providers.length > 0 && ` · via ${a.providers.join(", ")}`}
+          {a.billedTo.length > 0 && (
+            <span className={a.billedTo.includes("vercel-credits") ? "text-amber-400" : "text-emerald-500"}>
+              {" · billed to "}
+              {a.billedTo.map((b) => (b === "aws-byok" ? "AWS (BYOK)" : "Vercel credits")).join(" + ")}
+            </span>
+          )}
         </div>
       )}
       {(a?.status === "retrying" || a?.status === "failed") && a.lastError && (

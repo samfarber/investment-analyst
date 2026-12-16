@@ -13,7 +13,7 @@ export type TraceEvent =
   | { type: "tool-call"; at: number; agent: string; tool: string; input: unknown; id: string }
   | { type: "tool-result"; at: number; agent: string; tool: string; id: string; ok: boolean; latencyMs: number; backend: string; preview: string }
   | { type: "specialist-retry"; at: number; agent: string; attempt: number; error: string }
-  | { type: "specialist-end"; at: number; agent: string; usage: Usage; cost: number; durationMs: number; models: string[]; providers: string[] }
+  | { type: "specialist-end"; at: number; agent: string; usage: Usage; cost: number; durationMs: number; models: string[]; providers: string[]; billedTo: string[] }
   | { type: "specialist-failed"; at: number; agent: string; error: string }
   | { type: "run-failed"; at: number; error: string }
   | { type: "run-end"; at: number; usage: Usage; cost: number; durationMs: number; specialists: number };

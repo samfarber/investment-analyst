@@ -101,6 +101,7 @@ export async function runSpecialist(input: SpecialistInput): Promise<SpecialistO
       durationMs: Date.now() - started,
       models: [...new Set(result.steps.map((s) => s.response.modelId ?? s.model.modelId))],
       providers: [...new Set(calls.map((c) => c.provider).filter((p): p is string => !!p))],
+      billedTo: [...new Set(calls.map((c) => c.billedTo))],
     });
 
     return { analysis: result.text, usage, cost };

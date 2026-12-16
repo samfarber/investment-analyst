@@ -15,6 +15,7 @@ export type AgentState = {
   cost: number;
   durationMs?: number;
   providers: string[];
+  billedTo: string[];
   models: string[];
   lastError?: string;
 };
@@ -35,6 +36,7 @@ const emptyAgent = (): AgentState => ({
   outputTokens: 0,
   cost: 0,
   providers: [],
+  billedTo: [],
   models: [],
 });
 
@@ -81,6 +83,7 @@ function reduce(state: RunState, action: TraceEvent | { type: "reset" }): RunSta
       a.cost = e.cost;
       a.durationMs = e.durationMs;
       a.providers = e.providers;
+      a.billedTo = e.billedTo ?? [];
       a.models = e.models;
       break;
     }
