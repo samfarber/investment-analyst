@@ -1,0 +1,17 @@
+node_modules/
+.next/
+out/
+.vercel/
+.workflow-data/
+.env
+.env*.local
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+/.swc
+
+# AWS (CDK) build output
+aws/node_modules/
+aws/cdk.out/
+aws/build/
+__pycache__/

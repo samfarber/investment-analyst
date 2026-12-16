@@ -1,0 +1,19 @@
+{
+  "name": "investment-analyst-aws",
+  "private": true,
+  "description": "The part that stays on AWS: AgentCore Gateway (MCP) + yfinance Lambdas + Cognito M2M auth",
+  "scripts": {
+    "build:layer": "bash scripts/build-layer.sh",
+    "synth": "cdk synth",
+    "deploy": "npm run build:layer && cdk deploy",
+    "destroy": "cdk destroy"
+  },
+  "devDependencies": {
+    "aws-cdk": "^2.1150.0",
+    "aws-cdk-lib": "^2.279.0",
+    "constructs": "^10.4.2",
+    "tsx": "^4.23.16",
+    "typescript": "~5.9.3",
+    "@types/node": "^24"
+  }
+}
