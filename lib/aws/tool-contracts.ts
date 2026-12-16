@@ -13,7 +13,11 @@
  */
 import { z } from "zod";
 
-const period = z.enum(["1d", "5d", "1mo", "3mo", "6mo"]);
+// Lookback windows the Lambdas support. Originally capped at 6mo (inherited
+// from the old agent prompts), which made 12-month risk questions unanswerable
+// even though yfinance and the Lambdas handle multi-year windows. 10y/max are
+// left out: they add payload and latency for little research value.
+const period = z.enum(["1d", "5d", "1mo", "3mo", "6mo", "1y", "2y", "5y", "ytd"]);
 const symbols = z.array(z.string()).min(1).max(4).describe("Ticker symbols, max 4");
 const holding = z.object({ symbol: z.string(), weight: z.number() });
 

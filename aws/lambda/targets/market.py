@@ -102,9 +102,23 @@ def get_historical_data(args):
 
     def one(s):
         h = cached(("hist", s, period, interval), lambda: ticker(s).history(period=period, interval=interval))
-        h = h[["Open", "High", "Low", "Close", "Volume"]].tail(60)  # cap size for the model
+        h = h[["Open", "High", "Low", "Close", "Volume"]]
+        # Return over the FULL window, computed before downsampling. (It used
+        # to be computed after keeping only the last 60 bars, which silently
+        # reported a ~3-month change for a 1-year request.)
+        change = pct_change(h["Close"])
+        total = len(h)
+        # Cap the payload at ~60 bars by sampling evenly across the window
+        # (always keeping the latest bar) instead of truncating to the most
+        # recent bars, so long windows keep their shape.
+        if total > 60:
+            step = -(-total // 60)  # ceil division
+            h = h.iloc[::-1].iloc[::step].iloc[::-1]
         h.index = h.index.strftime("%Y-%m-%d %H:%M" if interval == "1h" else "%Y-%m-%d")
-        return {"bars": h.reset_index(names="date").to_dict(orient="records"), "change_pct": pct_change(h["Close"])}
+        out = {"bars": h.reset_index(names="date").to_dict(orient="records"), "change_pct": change, "bars_in_window": total}
+        if total > len(h):
+            out["sampling"] = f"{len(h)} of {total} bars, evenly spaced"
+        return out
 
     return {"timeframe": period, "interval": interval, "data": per_symbol(syms, one)}
 
