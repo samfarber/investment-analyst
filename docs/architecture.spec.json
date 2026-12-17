@@ -1,0 +1,43 @@
+{
+  "title": "Investment Analyst on Vercel AI: Vercel agent layer + AWS tool and model layer",
+  "output": "architecture.drawio",
+  "layout": {"type": "flow"},
+  "groups": [
+    {"id": "run", "type": "generic", "color": "#6B7280", "label": "Durable workflow run (\"use workflow\")",
+     "wraps": ["workflow", "supervisor", "specialists", "streams"]},
+    {"id": "vercel", "type": "generic", "color": "#000000", "bold": true, "label": "Vercel (iad1)",
+     "wraps": ["api", "run", "aigw"]},
+    {"id": "region", "type": "region", "label": "us-east-1 (stays on AWS)",
+     "wraps": ["bedrock", "gateway", "cognito", "lambdas"]},
+    {"id": "aws", "type": "aws-cloud", "label": "Customer AWS account", "wraps": ["region"]}
+  ],
+  "nodes": [
+    {"id": "browser", "label": "Analyst browser\n(useChat + EventSource)", "icon": "client"},
+    {"id": "api", "label": "Research API\n(Next.js routes)", "icon": "app"},
+    {"id": "workflow", "label": "researchWorkflow\n(Vercel Workflow)", "icon": "gear"},
+    {"id": "streams", "label": "Chat + trace streams\n(resumable SSE)", "icon": "data-stream"},
+    {"id": "supervisor", "label": "Supervisor\n(WorkflowAgent)", "icon": "app"},
+    {"id": "specialists", "label": "runSpecialist x N\n(parallel durable steps)", "icon": "servers"},
+    {"id": "aigw", "label": "AI Gateway\n(BYOK, failover, cost tags)", "icon": "globe"},
+    {"id": "bedrock", "label": "Claude, Nova\n(Amazon Bedrock)", "icon": "bedrock"},
+    {"id": "gateway", "label": "Tool gateway, 44 tools\n(AgentCore Gateway MCP)", "icon": "bedrock-agentcore"},
+    {"id": "cognito", "label": "M2M token issuer\n(Amazon Cognito)", "icon": "cognito"},
+    {"id": "lambdas", "label": "10 data tools\n(Lambda, Python 3.13)", "icon": "lambda-function"},
+    {"id": "yahoo", "label": "Yahoo Finance\n(yfinance)", "icon": "internet"}
+  ],
+  "edges": [
+    {"from": "browser", "to": "api", "label": "POST /api/research"},
+    {"from": "api", "to": "workflow", "label": "start()"},
+    {"from": "browser", "to": "streams", "label": "stream + trace (SSE)", "arrow": "start", "dashed": true},
+    {"from": "workflow", "to": "supervisor", "label": "run"},
+    {"from": "workflow", "to": "streams", "label": "write events", "dashed": true},
+    {"from": "supervisor", "to": "specialists", "label": "tool call"},
+    {"from": "supervisor", "to": "aigw", "label": "LLM", "dashed": true},
+    {"from": "specialists", "to": "aigw", "label": "LLM", "dashed": true},
+    {"from": "aigw", "to": "bedrock", "label": "BYOK"},
+    {"from": "specialists", "to": "gateway", "label": "MCP + JWT"},
+    {"from": "gateway", "to": "cognito", "label": "validate JWT", "dashed": true},
+    {"from": "gateway", "to": "lambdas", "label": "invoke (IAM)"},
+    {"from": "lambdas", "to": "yahoo", "label": "market data"}
+  ]
+}

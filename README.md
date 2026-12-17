@@ -29,30 +29,6 @@ The agent layer runs on **Vercel**: AI SDK, Workflows and AI Gateway. The data t
 **Vercel's role: Augment + Connect.** Vercel takes over the application and agent layer. The customer's tool layer, identity and model commitment stay on AWS, and the Vercel agents connect to them over MCP.
 ![Architecture](docs/architecture.drawio.png)
 
-```
- Browser ─── useChat + WorkflowChatTransport (resumable)   EventSource (trace, resumable)
-   │                                                         │
-┌──┼──────────────────────────── Vercel (iad1) ─────────────┼─────────────────────────────┐
-│  ▼                                                         ▼                             │
-│  POST /api/research ──start()──▶ researchWorkflow        GET /api/research/:run/trace     │
-│  GET  /api/research/:run/stream   ("use workflow")         (namespaced durable stream)    │
-│                                     │                                                     │
-│   WorkflowAgent (supervisor) ──tool──▶ runSpecialist ("use step") × N, in parallel        │
-│          │                               │ generateText + this target's MCP tools only    │
-│          └──────────── AI Gateway ◀──────┘                                                │
-│                  order: bedrock → anthropic → vertex · Bedrock-served model fallbacks      │
-│                  BYOK Bedrock credentials · user/run/agent tags                            │
-└──────────────────────────┼──────────────────────────────────┼───────────────────────────────┘
-                           │ BYOK (customer's AWS key)        │ MCP over HTTPS
-                           ▼                                  │ Bearer JWT (Cognito client_credentials)
-┌──────────────────────────────── AWS, us-east-1 (stays) ──────┼───────────────────────────────┐
-│  Amazon Bedrock (Claude, Nova) ── billed to this account      ▼                               │
-│                                                   AgentCore Gateway (MCP, CUSTOM_JWT)        │
-│  Amazon Cognito (M2M token issuer) ◀── validates ──┘   │ 10 targets · 44 tools               │
-│                                                        ▼ IAM role: invoke these 10 only       │
-│                                     10 Lambdas (Python 3.13, yfinance) ──▶ Yahoo Finance     │
-└────────────────────────────────────────────────────────────────────────────────────────────────┘
-```
 
 ### What moves to Vercel
 
