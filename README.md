@@ -27,6 +27,7 @@ The agent layer runs on **Vercel**: AI SDK, Workflows and AI Gateway. The data t
 ## 2. Architecture
 
 **Vercel's role: Augment + Connect.** Vercel takes over the application and agent layer. The customer's tool layer, identity and model commitment stay on AWS, and the Vercel agents connect to them over MCP.
+![Architecture](docs/architecture.drawio.png)
 
 ```
  Browser ─── useChat + WorkflowChatTransport (resumable)   EventSource (trace, resumable)
