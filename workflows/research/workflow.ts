@@ -70,6 +70,7 @@ export async function researchWorkflow(input: ResearchInput) {
               runId,
               user: input.user,
               toolCallId,
+              runStartedAt: input.startedAt,
             });
             totals.inputTokens += out.usage.inputTokens;
             totals.outputTokens += out.usage.outputTokens;

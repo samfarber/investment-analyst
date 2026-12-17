@@ -36,6 +36,8 @@ export type SpecialistInput = {
   runId: string;
   user: string;
   toolCallId: string;
+  /** When the run started; used only by the CHAOS_CRASH demo control. */
+  runStartedAt: number;
 };
 
 export type SpecialistOutput = {
@@ -65,6 +67,20 @@ export async function runSpecialist(input: SpecialistInput): Promise<SpecialistO
     const chaos = (process.env.CHAOS_FAIL_SPECIALISTS ?? "").split(",").map((s) => s.trim());
     if (attempt === 1 && chaos.includes(spec.key)) {
       throw new Error(`Injected failure for ${spec.displayName} (CHAOS_FAIL_SPECIALISTS)`);
+    }
+
+    // Demo control: hard-kill the function PROCESS mid-step, like an OOM kill
+    // or a host failure. Unlike CHAOS_FAIL (a thrown error, which the step
+    // reports), the step never reports an outcome, so recovery has to come from
+    // the workflow queue redelivering it. Every other step in flight on the
+    // same instance dies too, which is realistic. Only fires within the run's
+    // first 25s, so the redelivered execution doesn't crash again in a loop.
+    const crash = (process.env.CHAOS_CRASH_SPECIALISTS ?? "").split(",").map((s) => s.trim());
+    if (crash.includes(spec.key) && Date.now() - input.runStartedAt < 25_000) {
+      setTimeout(() => {
+        console.error(`[chaos] CHAOS_CRASH_SPECIALISTS: killing process during ${spec.key}`);
+        process.exit(1);
+      }, 4_000);
     }
 
     // Least privilege: open ONLY this specialist's target. With the gateway
