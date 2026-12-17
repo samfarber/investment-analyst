@@ -162,7 +162,7 @@ Then set these in the Vercel project (from the stack outputs): `TOOLS_BACKEND=ga
 
 ## 8. Development tooling and AI validation
 
-**Built with** Claude Code (an agentic CLI) for scaffolding, researching, and implementation. I reviewed, tested and directed the changes.
+**Built with** Claude Code (an agentic CLI) for scaffolding, researching, and implementation and Amazon Kiro for IDE. I reviewed, tested and directed the changes.
 
 **How the AI behaviour was validated**
 
