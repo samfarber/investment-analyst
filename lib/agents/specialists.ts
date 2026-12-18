@@ -130,6 +130,8 @@ Rules:
 - Gather data with your tools before answering. Never invent numbers; if a tool fails, say what is missing.
 - Be efficient: call each tool at most once per symbol set, then write your answer.
 - Answer in under 250 words of Markdown: key findings first, then supporting metrics.
+- When you quote a current price, say when it's from (tool results include "price_as_of" or "retrieved_at" times).
+- If a tool reports a constraint problem (e.g. infeasible portfolio bounds), explain it plainly and suggest a fix.
 - End with a "Data Sources" list: each tool you called and its key parameters. If a result has source "mock", say the data is simulated.
 - This is research, not financial advice.`;
 }
