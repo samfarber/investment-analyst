@@ -1,9 +1,12 @@
 """market-insights target: indices, stocks, movers, sectors, history."""
 
+from datetime import datetime, timezone
+
 import yfinance as yf
 
 from common import (
-    cached, closes, info, int_arg, pct_change, per_symbol, period_arg, pick, rsi, symbols_arg, ticker,
+    cached, closes, info, int_arg, pct_change, per_symbol, per_symbol_share, period_arg, pick, rsi,
+    sample_keep_latest, symbols_arg, ticker,
 )
 
 INDICES = {"^GSPC": "S&P 500", "^DJI": "Dow Jones", "^IXIC": "Nasdaq Composite", "^RUT": "Russell 2000", "^VIX": "VIX"}
@@ -38,6 +41,13 @@ def get_market_summary(args):
     return out
 
 
+def _ts(epoch):
+    try:
+        return datetime.fromtimestamp(int(epoch), tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (TypeError, ValueError, OSError):
+        return None
+
+
 def get_stock_analysis(args):
     syms = symbols_arg(args)
     period = period_arg(args)
@@ -47,7 +57,13 @@ def get_stock_analysis(args):
 
     def one(s):
         i = info(s)
-        out = {"name": i.get("shortName"), "price": i.get("currentPrice") or i.get("regularMarketPrice")}
+        out = {"name": i.get("shortName"), "price": i.get("currentPrice") or i.get("regularMarketPrice"),
+               # The live price is intraday, while change_pct and the technicals use
+               # daily closes. Saying so explains why "price" can differ from the
+               # latest close in a history tool.
+               "price_type": "latest trade (intraday while the market is open)",
+               "price_as_of": _ts(i.get("regularMarketTime")),
+               "previous_close": i.get("previousClose")}
         if s in px:
             p = px[s].dropna()
             window = closes([s], period)
@@ -99,29 +115,35 @@ def get_historical_data(args):
     syms = symbols_arg(args)
     period = period_arg(args)
     interval = args.get("interval") if args.get("interval") in ("1h", "1d", "5d", "1wk", "1mo") else "1d"
+    # ~30 chars per bar in the compact format: 60 bars for 1-2 symbols, 40 for 3, 30 for 4.
+    max_bars = per_symbol_share(len(syms), 120, lo=20, hi=60)
 
     def one(s):
         h = cached(("hist", s, period, interval), lambda: ticker(s).history(period=period, interval=interval))
-        h = h[["Open", "High", "Low", "Close", "Volume"]]
-        # Return over the FULL window, computed before downsampling. (It used
-        # to be computed after keeping only the last 60 bars, which silently
-        # reported a ~3-month change for a 1-year request.)
-        change = pct_change(h["Close"])
-        total = len(h)
-        # Cap the payload at ~60 bars by sampling evenly across the window
-        # (always keeping the latest bar) instead of truncating to the most
-        # recent bars, so long windows keep their shape.
-        if total > 60:
-            step = -(-total // 60)  # ceil division
-            h = h.iloc[::-1].iloc[::step].iloc[::-1]
-        h.index = h.index.strftime("%Y-%m-%d %H:%M" if interval == "1h" else "%Y-%m-%d")
-        out = {"bars": h.reset_index(names="date").to_dict(orient="records"), "change_pct": change, "bars_in_window": total}
-        if total > len(h):
-            out["sampling"] = f"{len(h)} of {total} bars, evenly spaced"
-        return out
+        h = h[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+        if h.empty:
+            return {"error": "no price data"}
+        fmt = "%Y-%m-%d %H:%M" if interval == "1h" else "%Y-%m-%d"
+        sampled = sample_keep_latest(h, max_bars)
+        return {
+            # Essentials FIRST: these must survive even if a caller truncates.
+            # The change is computed over the FULL window, before sampling.
+            "last_close": round(float(h["Close"].iloc[-1]), 2),
+            "last_date": h.index[-1].strftime(fmt),
+            "change_pct": pct_change(h["Close"]),
+            "period_high": round(float(h["High"].max()), 2),
+            "period_low": round(float(h["Low"].min()), 2),
+            "bars_in_window": int(len(h)),
+            # Compact column format (about a third the size of one object per bar).
+            "series": {
+                "date": [d.strftime(fmt) for d in sampled.index],
+                "close": [round(float(x), 2) for x in sampled["Close"]],
+                "volume": [int(x) for x in sampled["Volume"]],
+            },
+            **({"sampling": f"{len(sampled)} of {len(h)} bars, evenly spaced, latest kept"} if len(sampled) < len(h) else {}),
+        }
 
     return {"timeframe": period, "interval": interval, "data": per_symbol(syms, one)}
-
 
 TOOLS = {
     "get_market_summary": get_market_summary,

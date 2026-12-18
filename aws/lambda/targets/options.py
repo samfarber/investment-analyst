@@ -7,7 +7,7 @@ Black-Scholes (no dividends, r = 4%), which is the usual first-order approximati
 import math
 from datetime import date, datetime
 
-from common import cached, closes, ann_vol, daily_returns, info, int_arg, per_symbol, symbols_arg, ticker
+from common import ann_vol, cached, closes, daily_returns, info, int_arg, per_symbol, per_symbol_share, symbols_arg, ticker
 
 R = 0.04
 
@@ -39,11 +39,24 @@ def _expirations(s, rng, n):
     exps = list(cached(("opt-exp", s), lambda: ticker(s).options) or [])
     today = date.today()
     dte = [(e, (datetime.strptime(e, "%Y-%m-%d").date() - today).days) for e in exps]
+    # Skip expiries under 2 days when longer ones exist: 0-1 DTE options have
+    # distorted implied volatility and say little about positioning or strategy.
+    usable = [x for x in dte if x[1] >= 2] or dte
     band = {"near": (0, 30), "mid": (30, 90), "far": (90, 10_000)}.get(rng)
     if band:
-        dte = [x for x in dte if band[0] <= x[1] < band[1]] or dte
-    return dte[:n]
-
+        return ([x for x in usable if band[0] <= x[1] < band[1]] or usable)[:n]
+    # "all" (the default for analysis): spread the picks across the curve
+    # (~10, 35, 75, 150 days) instead of taking the n nearest. Taking the nearest
+    # gave e.g. 0 and 3 DTE on a Thursday: no term structure, poor input for
+    # choosing a strategy.
+    picked = []
+    for target in (10, 35, 75, 150):
+        if len(picked) >= n:
+            break
+        best = min((x for x in usable if x not in picked), key=lambda x: abs(x[1] - target), default=None)
+        if best:
+            picked.append(best)
+    return sorted(picked, key=lambda x: x[1])
 
 def _chain(s, args, default_range):
     spot = (info(s).get("currentPrice") or info(s).get("regularMarketPrice"))
@@ -75,10 +88,37 @@ def _chain(s, args, default_range):
     return spot, out
 
 
-def get_options_chain(args):
-    return {"risk_free_rate_assumed": R, "chains": per_symbol(
-        symbols_arg(args), lambda s: dict(zip(("spot", "contracts"), _chain(s, args, "near"))))}
+def _compact(c):
+    """Round contract fields: full float precision roughly doubles the payload for no analytic value."""
+    out = dict(c)
+    for k in ("strike", "bid", "ask", "last"):
+        if isinstance(out.get(k), float):
+            out[k] = round(out[k], 2)
+    for k in ("implied_volatility", "delta", "gamma", "theta_per_day", "vega_per_1pct"):
+        if isinstance(out.get(k), float):
+            out[k] = round(out[k], 4)
+    return out
 
+
+def _closest(contracts, spot, n):
+    """The n contracts nearest the money (the ones that matter for IV, positioning and
+    strategy), returned in expiration/type/strike order."""
+    if spot:
+        contracts = sorted(contracts, key=lambda c: abs(c["strike"] - spot))
+    keep = contracts[:n]
+    return [_compact(c) for c in sorted(keep, key=lambda c: (c["days"], c["type"], c["strike"]))]
+
+
+def get_options_chain(args):
+    syms = symbols_arg(args)
+    # ~280 chars per compact contract: up to 28 for one symbol, 7 each for four (~8K max).
+    budget = per_symbol_share(len(syms), 28, lo=6, hi=28)
+
+    def one(s):
+        spot, contracts = _chain(s, args, "near")
+        return {"spot": spot, "contracts_considered": len(contracts),
+                "contracts": _closest(contracts, spot, budget)}
+    return {"risk_free_rate_assumed": R, "contracts_per_symbol_cap": budget, "chains": per_symbol(syms, one)}
 
 STRATEGY_NOTES = {
     "covered_call": "Long stock + short OTM call: income, caps upside.",
@@ -91,6 +131,9 @@ STRATEGY_NOTES = {
 
 
 def analyze_options(args):
+    syms = symbols_arg(args)
+    sample_n = per_symbol_share(len(syms), 24, lo=4, hi=12)
+
     def one(s):
         spot, contracts = _chain(s, {**args, "moneyness": "all"}, "all")
         atm = [c for c in contracts if spot and abs(c["strike"] - spot) / spot < 0.05 and c["implied_volatility"]]
@@ -108,9 +151,10 @@ def analyze_options(args):
             "put_call_open_interest_ratio": put_oi / call_oi if call_oi else None,
             "strategy": strat,
             "strategy_note": STRATEGY_NOTES.get(strat),
-            "sample_contracts": contracts[:12],
+            # Stats above use ALL contracts; only the illustrative sample is size-capped.
+            "sample_contracts": _closest(contracts, spot, sample_n),
         }
-    return {"analysis": per_symbol(symbols_arg(args), one)}
+    return {"analysis": per_symbol(syms, one)}
 
 
 TOOLS = {"analyze_options": analyze_options, "get_options_chain": get_options_chain}

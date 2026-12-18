@@ -45,13 +45,48 @@ def _stats(w, mu, cov):
     return ret, vol, (ret - RF) / vol if vol else None
 
 
+def _bounds(cons, k):
+    """Validate weight bounds EXACTLY. Accepts fractions (0.25) or percents (25)."""
+    def frac(v, default):
+        v = float(default if v is None else v)
+        return v / 100 if v > 1 else v
+
+    lo, hi = frac(cons.get("min_weight"), 0.0), frac(cons.get("max_weight"), 1.0)
+    eps = 1e-9
+    if lo < 0 or hi <= 0 or lo > hi:
+        raise ToolInputError(f"invalid bounds: min_weight={lo}, max_weight={hi}")
+    # Weights sum to 1, so bounds are feasible exactly when k*lo <= 1 <= k*hi.
+    # Boundary cases are feasible: 4 assets with a 25% cap has exactly one solution
+    # (25% each). The old random search filtered for samples already inside the
+    # bounds, essentially never hit that single point, and wrongly reported
+    # "infeasible".
+    if k * lo > 1 + eps or k * hi < 1 - eps:
+        raise ToolInputError(
+            f"infeasible: {k} assets with min {lo:.0%} / max {hi:.0%} cannot sum to 100% "
+            f"(need {k}x{lo:.0%} <= 100% <= {k}x{hi:.0%})"
+        )
+    return lo, hi
+
+
+def _project(w, lo, hi):
+    """Closest weights to w with lo <= w_i <= hi and sum 1 (bisection on a shift tau).
+    clip(w - tau, lo, hi) sums to 1 for exactly one tau when the bounds are feasible."""
+    a, b = w.min() - hi - 1, w.max() - lo + 1
+    for _ in range(60):
+        tau = (a + b) / 2
+        if np.clip(w - tau, lo, hi).sum() > 1:
+            a = tau
+        else:
+            b = tau
+    return np.clip(w - (a + b) / 2, lo, hi)
+
+
 def _search(mu, cov, goal, lo, hi, n=5000, seed=7):
     k = len(mu)
     rng = np.random.default_rng(seed)
-    W = rng.dirichlet(np.ones(k), n)
-    W = W[(W >= lo).all(1) & (W <= hi).all(1)]
-    if not len(W):
-        raise ToolInputError("constraints are infeasible for this many assets")
+    # Project every random sample INTO the bounds instead of discarding the ones
+    # outside them, so tight or boundary constraints still get a full search.
+    W = np.apply_along_axis(_project, 1, rng.dirichlet(np.ones(k), n), lo, hi)
     rets = W @ mu
     vols = np.sqrt(np.einsum("ij,jk,ik->i", W, cov, W))
     if goal == "min_volatility":
@@ -62,26 +97,27 @@ def _search(mu, cov, goal, lo, hi, n=5000, seed=7):
         i = ((rets - RF) / vols).argmax()
     return W[i]
 
-
 def optimize_portfolio(args):
     syms, w0 = _holdings(args, need_weights=False)
     goal = args.get("optimization_goal") or "max_sharpe"
     cons = args.get("constraints") or {}
-    lo, hi = float(cons.get("min_weight", 0.0)), float(cons.get("max_weight", 1.0))
+    lo, hi = _bounds(cons, len(syms))  # validate before fetching any data
     period = period_arg(args, "historical_period", "6mo")
     _, r, mu, cov = _moments(syms, period)
 
+    # Every goal respects the bounds (equal weight and risk parity used to ignore them).
     if goal == "equal_weight":
-        w = np.full(len(syms), 1 / len(syms))
+        w = _project(np.full(len(syms), 1 / len(syms)), lo, hi)
     elif goal == "risk_parity":
         inv = 1 / np.sqrt(np.diag(cov))  # inverse-volatility approximation
-        w = inv / inv.sum()
+        w = _project(inv / inv.sum(), lo, hi)
     else:
         w = _search(mu, cov, goal, lo, hi)
 
     ret, vol, sh = _stats(w, mu, cov)
     out = {
         "goal": goal,
+        "bounds_applied": {"min_weight": lo, "max_weight": hi},
         "lookback": stats_period(period),
         "weights": dict(zip(syms, np.round(w, 4))),
         "expected_annual_return": ret,

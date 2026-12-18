@@ -2,7 +2,7 @@
 
 from common import (
     ann_vol, beta, cached, closes, daily_returns, info, int_arg, max_drawdown, pct_change, per_symbol, period_arg,
-    pick, sharpe, symbols_arg, ticker,
+    per_symbol_share, pick, sample_keep_latest, sharpe, symbols_arg, ticker,
 )
 
 
@@ -37,14 +37,19 @@ def get_etf_performance(args):
 def get_etf_price_history(args):
     syms = symbols_arg(args)
     period = period_arg(args, default="3mo")
-    n = int_arg(args, "max_points", 30, 5, 60) or 30
+    # Per-symbol share of the payload budget (~35 chars per point), never more than requested.
+    n = min(int_arg(args, "max_points", 30, 5, 60), per_symbol_share(len(syms), 160, lo=10, hi=60))
     px = closes(syms, period)
     out = {}
     for s in syms:
         if s in px:
             p = px[s].dropna()
-            step = max(1, len(p) // n)
-            out[s] = [{"date": d, "close": v} for d, v in p.iloc[::step].items()]
+            # Previously sampled from the START of the window, which could drop
+            # the most recent close. sample_keep_latest always keeps it.
+            sp = sample_keep_latest(p, n)
+            out[s] = {"last_close": round(float(p.iloc[-1]), 2), "last_date": p.index[-1].strftime("%Y-%m-%d"),
+                      "change_pct": pct_change(p),
+                      "series": {"date": [d.strftime("%Y-%m-%d") for d in sp.index], "close": [round(float(v), 2) for v in sp]}}
     return {"timeframe": period, "history": out}
 
 

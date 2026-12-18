@@ -191,6 +191,29 @@ def rsi(prices: pd.Series, n: int = 14) -> float | None:
     return float(100 - 100 / (1 + gain / loss))
 
 
+# --- payload budgets -------------------------------------------------------------
+# The agent side caps every tool result at 10,000 chars before it reaches the
+# model (lib/aws/tools-client.ts). A tool that exceeds it gets cut mid-JSON, and
+# since series are oldest -> newest, the cut removed the LATEST data of the
+# last symbols. The model then "couldn't confirm the current price". So tools
+# that return series or contract lists size themselves to a budget instead:
+# the essentials go first, and detail is shared evenly across symbols.
+PAYLOAD_BUDGET_CHARS = 8_000  # headroom under the 10K cap
+
+
+def per_symbol_share(n_symbols: int, total: int, lo: int, hi: int) -> int:
+    """Split a total item budget evenly across symbols, clamped to [lo, hi]."""
+    return max(lo, min(hi, total // max(1, n_symbols)))
+
+
+def sample_keep_latest(frame, n: int):
+    """Evenly sample at most n rows across the window, ALWAYS keeping the latest row."""
+    if len(frame) <= n:
+        return frame
+    step = -(-len(frame) // n)  # ceil division
+    return frame.iloc[::-1].iloc[::step].iloc[::-1]
+
+
 # --- JSON safety ---------------------------------------------------------------
 def clean(obj: Any, nd: int = 4) -> Any:
     """Make pandas/numpy output JSON-serializable and compact (NaN -> None)."""

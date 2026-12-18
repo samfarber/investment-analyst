@@ -14,6 +14,7 @@ import json
 import logging
 import os
 import time
+from datetime import datetime, timezone
 
 from common import ToolInputError, clean
 from targets import TARGETS
@@ -61,4 +62,9 @@ def handler(event, context):
     if isinstance(result, dict):
         result.setdefault("source", "yahoo-finance via yfinance")
         result.setdefault("tool", tool)
+        # When this data was fetched (UTC). Specialists run in different Lambdas,
+        # with separate 5-minute caches, so two of them can see different prices
+        # for the same fast-moving stock. Timestamps let the supervisor reconcile
+        # them ("use the latest") instead of reporting the price as unconfirmed.
+        result.setdefault("retrieved_at", datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"))
     return result
