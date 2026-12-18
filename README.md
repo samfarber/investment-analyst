@@ -63,7 +63,9 @@ The stack is defined in [`aws/`](aws/) as CDK. The gateway's tool schemas are **
 
 ## 4. Working demo
 
-**Try it:** open https://investment-analyst-nu.vercel.app and click an example prompt. The right-hand panel shows, live for each specialist: its status and retry attempt, every tool call with its latency, tokens, cost, the provider that served it, and **who was billed** (AWS via BYOK, or Vercel credits).
+**Try it:** open https://investment-analyst-nu.vercel.app and click an example. The conversation is a normal chat: follow-up questions, **Stop** (which also cancels the server-side run), **New chat**, and conversations that survive a refresh, even mid-run.
+
+**Under the hood** (the right-hand panel, toggled from the header) is the architecture trace for each answer: which specialists ran, every tool call with its latency, tokens, cost, the provider that served it, and **who was billed** (AWS via BYOK, or Vercel credits). "How this answer was made" under any answer shows that turn's trace, replayed from its durable stream. The model pickers live there too.
 
 **A measured production-equivalent run** (5 specialists, live gateway, BYOK Bedrock):
 
@@ -134,6 +136,8 @@ Then set these in the Vercel project (from the stack outputs): `TOOLS_BACKEND=ga
 - **Bedrock-first failover leaves AWS.** If Bedrock fails, AI Gateway can serve a request through Anthropic or Vertex on Vercel's keys. That's billed to Vercel credits, and the prompt, including tool data, leaves the AWS account. **If security requires "no data leaves AWS / us-east-1",** switch to `only: ['bedrock']` in [`lib/models.ts`](lib/models.ts) and turn on **No Fallback to Vercel Keys** ($0.20 per 1,000 requests). Resilience then comes only from model fallback within Bedrock.
 - **Market data source.** yfinance scrapes Yahoo Finance, which has no SLA and is meant for personal and research use. A production deployment would license a market-data feed. The Lambdas are the only place that would change.
 - **Cold starts.** The first call to each Lambda loads pandas and numpy (about 4–5s); warm calls take 0.4–1.5s. Provisioned concurrency would fix it, at a fixed monthly cost.
+- **Conversation history is per-browser.** It's kept in `localStorage`, so it doesn't follow you to another device; production would store it server-side per user.
+- **A run ID is the only credential for a run.** Anyone with the ID can read that run's report and trace, or cancel it. Production needs run-ownership checks on `/stream`, `/trace` and `/cancel`.
 - **No auth on the demo.** Production would sit behind the customer's IdP, with Vercel WAF rate limiting and BotID on public endpoints.
 - **Hobby plan limits:** runtime logs are retained for about 30 minutes, and the free AI Gateway tier excludes Claude models (purchased credits are required, and are also a prerequisite for BYOK).
 
@@ -157,6 +161,10 @@ Then set these in the Vercel project (from the stack outputs): `TOOLS_BACKEND=ga
 - **VIX silently missing from macro data.** Parallel yfinance downloads contended on its SQLite cache and dropped symbols. Fix: sequential downloads with a TTL cache.
 - **Every cost showed $0 under BYOK**, because AI Gateway bills $0 when the provider bills you directly. Fix: report `marketCost` (list price) and show who was billed for each call.
 - **A failed run left the trace stream open**, so clients would hang until `maxDuration`, and `EventSource` would then reconnect in a loop. Fix: failed runs emit `run-failed` and close the stream.
+- **Price history silently cut off.** Four-symbol history requests (up to 24K chars) went over the 10K tool-result cap. The cut dropped the *latest* bars of the later symbols, so a report couldn't confirm a current price. Fix: size-budgeted tool payloads with essentials first (latest close and date, change) and compact series, for the four tools that could overflow. All 44 tools now stay under 7K at maximum load.
+- **Optimizer reported a feasible portfolio as "infeasible".** 4 holdings with a 25% cap has exactly one solution (25% each), but random sampling never hit it. Fix: exact feasibility check plus projection into the bounds; every goal now respects the bounds.
+- **Options analysis used 0- and 3-day expiries.** Taking the nearest expiries gave no term structure and distorted implied volatility. Fix: skip under 2 days and spread expiries across ~10 to 150 days.
+- **Tool calls never appeared on the specialist cards** (a reducer bug that copied state twice); **unknown run IDs hung** the stream routes instead of returning 404.
 - **12-month questions were unanswerable.** Lookbacks were capped at 6 months by a contract inherited from the old prompts. Fix: allow `1y`–`5y` and `ytd`; deployed AWS-first, with no Vercel redeploy needed.
 
 ## Repo map
@@ -165,6 +173,7 @@ Then set these in the Vercel project (from the stack outputs): `TOOLS_BACKEND=ga
 app/api/research/route.ts                 start a run, stream the report
 app/api/research/[runId]/stream/route.ts  resume the report stream
 app/api/research/[runId]/trace/route.ts   SSE over the durable trace stream
+app/api/research/[runId]/cancel/route.ts  Stop: cancel the run + close its trace
 workflows/research/workflow.ts            supervisor (WorkflowAgent) + delegation
 workflows/research/specialist.ts          specialist = durable step; MCP tools + tracing
 workflows/research/trace.ts               trace writers (serialized, best-effort)
@@ -173,7 +182,9 @@ lib/aws/tool-contracts.ts                 tool contracts: source of truth for ga
 lib/aws/gateway-client.ts                 Cognito M2M token + MCP client to AgentCore Gateway
 lib/aws/tools-client.ts                   backend switch (gateway | mock), result bounding
 lib/models.ts                             model catalog, AI Gateway routing, cost + billing info
-components/*                              chat UI + live trace panel
+lib/chat-storage.ts                       conversation + per-turn run persistence (localStorage)
+lib/workflow-runs.ts                      run lookup with 404 for unknown run IDs
+components/*                              chat UI + "Under the hood" trace panel
 evals/*                                   supervisor delegation eval
 aws/lib/tools-stack.ts                    CDK: Cognito, Lambdas, AgentCore Gateway + targets
 aws/lib/gateway-schema.ts                 zod contracts → gateway tool schemas
