@@ -135,9 +135,6 @@ export function TracePanel(props: Props) {
               disabled={props.modelsLocked}
             />
           </div>
-          <p className="mt-2 text-[11px] leading-snug text-neutral-500">
-            Routed through Vercel AI Gateway, Bedrock first, using the customer&apos;s own AWS credentials (BYOK). Switch models without a code change.
-          </p>
         </section>
       </div>
     </div>
