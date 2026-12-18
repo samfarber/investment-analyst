@@ -25,6 +25,7 @@ export type RunState = {
   run?: Extract<TraceEvent, { type: "run-start" }>;
   end?: Extract<TraceEvent, { type: "run-end" }>;
   failed?: Extract<TraceEvent, { type: "run-failed" }>;
+  cancelled?: Extract<TraceEvent, { type: "run-cancelled" }>;
   events: TraceEvent[];
 };
 
@@ -53,6 +54,13 @@ function reduce(state: RunState, action: TraceEvent | { type: "reset" }): RunSta
       return { ...state, end: e, events: [...state.events, e] };
     case "run-failed":
       return { ...state, failed: e, events: [...state.events, e] };
+    case "run-cancelled": {
+      // Anything still running was stopped with the run.
+      for (const [k, a] of Object.entries(agents)) {
+        if (a.status === "running" || a.status === "retrying") agents[k] = { ...a, status: "failed", lastError: "Stopped" };
+      }
+      return { ...state, agents, cancelled: e, events: [...state.events, e] };
+    }
     case "specialist-start": {
       const a = get(e.agent);
       a.status = "running";
@@ -61,9 +69,14 @@ function reduce(state: RunState, action: TraceEvent | { type: "reset" }): RunSta
       a.tools = []; // a retry starts its tool loop from scratch
       break;
     }
-    case "tool-call":
-      get(e.agent).tools = [...get(e.agent).tools, { id: e.id, tool: e.tool }];
+    case "tool-call": {
+      // Take ONE copy. (Calling get() twice here made two copies: the new tool
+      // list was written to the first while the second replaced it in `agents`,
+      // so tool calls never showed on the cards.)
+      const a = get(e.agent);
+      a.tools = [...a.tools, { id: e.id, tool: e.tool }];
       break;
+    }
     case "tool-result": {
       const a = get(e.agent);
       a.tools = a.tools.map((t) => (t.id === e.id ? { ...t, ok: e.ok, latencyMs: e.latencyMs, backend: e.backend } : t));
@@ -97,7 +110,12 @@ function reduce(state: RunState, action: TraceEvent | { type: "reset" }): RunSta
   return { ...state, agents, events: [...state.events, e] };
 }
 
-/** Subscribes to /api/research/[runId]/trace and folds events into run state. */
+/**
+ * Subscribes to /api/research/[runId]/trace and folds events into run state.
+ *
+ * The trace is a durable stream, so switching to an earlier turn simply
+ * replays that run's full trace from the start; nothing is kept client-side.
+ */
 export function useRunTrace(runId: string | undefined) {
   const [state, dispatch] = useReducer(reduce, { agents: {}, events: [] });
 
@@ -107,7 +125,11 @@ export function useRunTrace(runId: string | undefined) {
     // EventSource reconnects on its own and sends Last-Event-ID, which the
     // route uses to resume exactly where we left off.
     const es = new EventSource(`/api/research/${encodeURIComponent(runId)}/trace`);
-    es.onmessage = (m) => dispatch(JSON.parse(m.data) as TraceEvent);
+    es.onmessage = (m) => {
+      const event = JSON.parse(m.data) as TraceEvent;
+      dispatch(event);
+      if (event.type === "run-cancelled") es.close();
+    };
     es.addEventListener("done", () => es.close());
     return () => es.close();
   }, [runId]);

@@ -1,6 +1,28 @@
 @import "tailwindcss";
 @source "../node_modules/streamdown/dist/*.js";
 
-:root {
-  color-scheme: dark;
+@theme {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
+
+:root {
+  color-scheme: light;
+}
+
+/* Report typography: Streamdown renders Markdown with semantic tags; give them rhythm. */
+.report h1 { @apply mt-1 mb-3 text-xl font-semibold tracking-tight; }
+.report h2 { @apply mt-6 mb-2 text-base font-semibold; }
+.report h3 { @apply mt-4 mb-1.5 text-sm font-semibold; }
+.report p { @apply my-2 leading-relaxed; }
+.report ul { @apply my-2 list-disc space-y-1 pl-5; }
+.report ol { @apply my-2 list-decimal space-y-1 pl-5; }
+.report strong { @apply font-semibold text-neutral-900; }
+.report hr { @apply my-5 border-neutral-200; }
+.report table { @apply my-3 w-full border-collapse text-[13px]; }
+.report th { @apply border-b border-neutral-300 bg-neutral-50 px-2.5 py-1.5 text-left font-medium; }
+.report td { @apply border-b border-neutral-100 px-2.5 py-1.5 align-top; }
+.report code { @apply rounded bg-neutral-100 px-1 py-0.5 font-mono text-[12px]; }
+
+/* Slim scrollbars inside panels */
+.scroll-slim { scrollbar-width: thin; scrollbar-color: #d4d4d4 transparent; }

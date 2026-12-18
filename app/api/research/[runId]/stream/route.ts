@@ -5,7 +5,7 @@
 import { createModelCallToUIChunkTransform } from "@ai-sdk/workflow";
 import { createUIMessageStreamResponse } from "ai";
 import type { NextRequest } from "next/server";
-import { getRun } from "workflow/api";
+import { findRun, runNotFound } from "@/lib/workflow-runs";
 
 export const maxDuration = 300;
 
@@ -16,7 +16,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     return Response.json({ error: "startIndex must be a non-negative integer" }, { status: 400 });
   }
 
-  const run = await getRun(runId);
+  const found = await findRun(runId);
+  if (!found) return runNotFound(runId);
+  const { run } = found;
   // The durable stream stores raw model-call parts, while the client counts UI
   // chunks. So we replay raw parts from 0 and let the transform skip to the
   // client's UI cursor. (Per the WorkflowAgent docs; negative indexes are

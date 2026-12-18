@@ -16,4 +16,5 @@ export type TraceEvent =
   | { type: "specialist-end"; at: number; agent: string; usage: Usage; cost: number; durationMs: number; models: string[]; providers: string[]; billedTo: string[] }
   | { type: "specialist-failed"; at: number; agent: string; error: string }
   | { type: "run-failed"; at: number; error: string }
+  | { type: "run-cancelled"; at: number }
   | { type: "run-end"; at: number; usage: Usage; cost: number; durationMs: number; specialists: number };

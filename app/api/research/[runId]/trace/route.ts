@@ -6,7 +6,7 @@
  * right after it, so no duplicates and no gaps, with no client-side bookkeeping.
  */
 import type { NextRequest } from "next/server";
-import { getRun } from "workflow/api";
+import { findRun, runNotFound } from "@/lib/workflow-runs";
 import { TRACE_NAMESPACE, type TraceEvent } from "@/workflows/research/trace-types";
 
 export const maxDuration = 300;
@@ -16,7 +16,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
   const lastId = Number(request.headers.get("last-event-id") ?? "-1");
   const startIndex = Number.isSafeInteger(lastId) && lastId >= 0 ? lastId + 1 : 0;
 
-  const run = await getRun(runId);
+  const found = await findRun(runId);
+  if (!found) return runNotFound(runId);
+  const { run } = found;
   const source = run.getReadable<TraceEvent>({ namespace: TRACE_NAMESPACE, startIndex });
 
   let index = startIndex;
